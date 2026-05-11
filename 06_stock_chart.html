@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>アンリツ(6754) 株価予測グラフ</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0b0b1e; color: #cccccc; font-family: 'Segoe UI', 'Meiryo', sans-serif; padding: 20px; }
+    h1 { color: #ffffff; font-size: 24px; margin-bottom: 4px; }
+    .code-label { display: inline-block; background: rgba(96,165,250,0.15); color: #60a5fa; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-family: monospace; margin-right: 8px; }
+    .price { font-size: 36px; color: #ffffff; font-family: 'Consolas', monospace; margin: 8px 0; }
+    .change-up { color: #34d399; } .change-down { color: #f87171; }
+    .chart-container { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 20px; margin: 20px 0; }
+    .predict-box { background: rgba(52,211,153,0.06); border: 1px solid rgba(52,211,153,0.12); border-radius: 12px; padding: 16px 20px; margin: 16px 0; }
+    .predict-value { font-size: 28px; color: #34d399; font-family: 'Consolas', monospace; }
+    .info-box { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 16px 20px; margin: 16px 0; font-size: 13px; line-height: 1.8; color: #888; }
+    .warning { background: rgba(248,113,113,0.05); border: 1px solid rgba(248,113,113,0.1); border-radius: 10px; padding: 12px 16px; font-size: 11px; color: #885555; margin: 16px 0; }
+    .how-to { background: rgba(96,165,250,0.06); border: 1px solid rgba(96,165,250,0.12); border-radius: 12px; padding: 16px 20px; margin: 16px 0; font-size: 13px; line-height: 2; color: #8888bb; }
+  </style>
+</head>
+<body>
+  <div><span class="code-label">6754</span><span style="font-size:11px;color:#555;">東証プライム</span></div>
+  <h1>アンリツ 株価予測グラフ</h1>
+  <div class="price" id="currentPrice">---</div>
+  <div id="priceChange">---</div>
+  <div class="chart-container"><canvas id="stockChart"></canvas></div>
+  <div class="predict-box">
+    <div style="font-size:12px;color:#555;margin-bottom:8px;">5日後の予測</div>
+    <div class="predict-value" id="predictValue">---</div>
+    <div id="predictChange" style="font-size:13px;margin-top:4px;">---</div>
+    <div style="font-size:11px;color:#555;margin-top:8px;">移動平均のトレンドに基づく単純予測</div>
+  </div>
+  <div class="info-box">
+    <strong style="color:#60a5fa;">● 青い線</strong>：実際の株価<br>
+    <strong style="color:#fbbf24;">● 黄色の線</strong>：5日移動平均<br>
+    <strong style="color:#a78bfa;">● 紫の線</strong>：10日移動平均<br>
+    <strong style="color:#34d399;">● 緑の点線</strong>：予測
+  </div>
+  <div class="how-to">
+    <strong style="color:#60a5fa;">🔧 自分で改造してみよう！</strong><br>
+    ① このファイルをメモ帳で開く<br>
+    ② 株価データの数字を変えてみる<br>
+    ③ 保存してブラウザで再読み込み（F5）<br>
+    → グラフが変わる！
+  </div>
+  <div class="warning">⚠️ プログラミング学習用デモです。投資判断には使用しないでください。</div>
+
+  <script>
+    const prices = [
+      {date:"01/07",close:1310},{date:"01/14",close:1340},{date:"01/21",close:1380},{date:"01/28",close:2077},
+      {date:"02/04",close:2150},{date:"02/12",close:2280},{date:"02/18",close:2350},{date:"02/25",close:2420},
+      {date:"03/04",close:2580},{date:"03/11",close:2650},{date:"03/18",close:2780},{date:"03/25",close:2900},
+      {date:"04/01",close:3050},{date:"04/08",close:3200},{date:"04/15",close:3380},{date:"04/22",close:3600},
+      {date:"04/28",close:4235},{date:"05/01",close:3858},{date:"05/07",close:4090},
+    ];
+    function calcMA(data,n){const r=[];for(let i=0;i<data.length;i++){if(i<n-1){r.push(null)}else{let s=0;for(let j=0;j<n;j++)s+=data[i-j].close;r.push(Math.round(s/n))}}return r}
+    function calcPred(data){const l=data[data.length-1].close;const m=calcMA(data,5).filter(v=>v!==null).slice(-3);let t=0;if(m.length>=2)t=(m[m.length-1]-m[0])/m.length;const p=[];let prev=l;for(let i=1;i<=5;i++){const d=Math.max(0.2,1-i*0.15);prev=Math.round(prev+t*d);p.push(prev)}return p}
+    const ma5=calcMA(prices,5),ma10=calcMA(prices,10),preds=calcPred(prices);
+    const dates=prices.map(p=>p.date),pd=["05/09","05/12","05/14","05/16","05/19"];
+    const aP=[...prices.map(p=>p.close),...pd.map(()=>null)];
+    const m5=[...ma5,...pd.map(()=>null)],m10=[...ma10,...pd.map(()=>null)];
+    const pL=[...dates.slice(0,-1).map(()=>null),prices[prices.length-1].close,...preds];
+    const lat=prices[prices.length-1],prv=prices[prices.length-2],df=lat.close-prv.close,dp=((df/prv.close)*100).toFixed(2);
+    document.getElementById("currentPrice").textContent="¥"+lat.close.toLocaleString();
+    const ce=document.getElementById("priceChange");ce.textContent=`${df>=0?"▲":"▼"} ${Math.abs(df)} (${df>=0?"+":""}${dp}%)`;ce.className=df>=0?"change-up":"change-down";
+    const lp=preds[preds.length-1],pDf=lp-lat.close,pp=((pDf/lat.close)*100).toFixed(1);
+    document.getElementById("predictValue").textContent="¥"+lp.toLocaleString();
+    const pe=document.getElementById("predictChange");pe.textContent=`${pDf>=0?"+":""}${pDf}円 (${pDf>=0?"+":""}${pp}%)`;pe.className=pDf>=0?"change-up":"change-down";
+    new Chart(document.getElementById("stockChart").getContext("2d"),{type:"line",data:{labels:[...dates,...pd],datasets:[{label:"株価",data:aP,borderColor:"#60a5fa",backgroundColor:"rgba(96,165,250,0.1)",borderWidth:2.5,fill:true,tension:0.3,pointRadius:0,spanGaps:false},{label:"5日平均",data:m5,borderColor:"#fbbf24",borderWidth:1.5,borderDash:[5,3],fill:false,tension:0.3,pointRadius:0,spanGaps:false},{label:"10日平均",data:m10,borderColor:"#a78bfa",borderWidth:1.5,borderDash:[5,3],fill:false,tension:0.3,pointRadius:0,spanGaps:false},{label:"予測",data:pL,borderColor:"#34d399",borderWidth:2.5,borderDash:[8,4],fill:false,tension:0.3,pointRadius:3,pointBackgroundColor:"#34d399",spanGaps:false}]},options:{responsive:true,animation:{duration:1000},plugins:{legend:{labels:{color:"#888",font:{size:12}}},tooltip:{backgroundColor:"rgba(20,20,45,0.95)",titleColor:"#888",bodyColor:"#ccc",callbacks:{label:function(c){return c.raw===null?null:c.dataset.label+": ¥"+c.raw.toLocaleString()}}}},scales:{x:{ticks:{color:"#555",font:{size:11}},grid:{color:"rgba(255,255,255,0.04)"}},y:{ticks:{color:"#555",font:{size:11},callback:function(v){return"¥"+v.toLocaleString()}},grid:{color:"rgba(255,255,255,0.04)"}}}}});
+  </script>
+</body>
+</html>

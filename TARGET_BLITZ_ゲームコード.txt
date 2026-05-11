@@ -1,0 +1,266 @@
+// TARGET BLITZ - シューティングゲーム
+// React (JSX) で書かれたブラウザゲーム
+// 
+// ゲームの仕組み：
+// - 黄色い的(10点)と赤い小さい的(30点)が次々に出現
+// - クリックして撃つ → スコア加算
+// - 5コンボ以上でスコア2倍
+// - 30秒間でハイスコアを目指す
+//
+// プログラミングの基本要素：
+// - useState → 変数（スコア、時間、コンボ数を記憶する箱）
+// - useEffect → タイマー（1秒ごとにカウントダウン）
+// - if文 → 条件分岐（コンボ5以上なら2倍、など）
+// - Math.random() → ランダム（的の位置をランダムに決める）
+// - onClick → イベント処理（クリックしたら何かする）
+
+import { useState, useEffect, useCallback, useRef } from "react";
+
+const GAME_DURATION = 30;      // ゲームの長さ（秒）
+const TARGET_LIFETIME = 1200;  // 的が消えるまでの時間（ミリ秒）
+const SPAWN_INTERVAL = 800;    // 的が出る間隔（ミリ秒）
+
+// 的のランダムな位置を計算する関数
+function randomPos(areaW, areaH, size) {
+  return {
+    x: Math.random() * (areaW - size),
+    y: Math.random() * (areaH - size),
+  };
+}
+
+// 的（ターゲット）のコンポーネント
+function Target({ target, onHit }) {
+  const age = (Date.now() - target.born) / TARGET_LIFETIME;
+  const scale = age < 0.1 ? age / 0.1 : age > 0.8 ? (1 - age) / 0.2 : 1;
+  const glow = target.size > 40 ? "0 0 18px rgba(255,60,60,0.7)" : "0 0 12px rgba(255,200,50,0.5)";
+
+  return (
+    <div
+      onClick={(e) => {
+        e.stopPropagation();
+        onHit(target.id, target.points);
+      }}
+      style={{
+        position: "absolute",
+        left: target.x,
+        top: target.y,
+        width: target.size,
+        height: target.size,
+        borderRadius: "50%",
+        cursor: "crosshair",
+        transform: `scale(${scale})`,
+        transition: "transform 0.08s ease-out",
+        boxShadow: glow,
+        background: target.color,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <div
+        style={{
+          width: target.size * 0.45,
+          height: target.size * 0.45,
+          borderRadius: "50%",
+          background: "rgba(255,255,255,0.35)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <div
+          style={{
+            width: target.size * 0.15,
+            height: target.size * 0.15,
+            borderRadius: "50%",
+            background: "#1a1a2e",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ヒット時のエフェクト（+10、+30 など浮かび上がる数字）
+function HitEffect({ x, y, points }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        color: points >= 30 ? "#ff4444" : "#ffcc00",
+        fontFamily: "'Orbitron', monospace, sans-serif",
+        fontWeight: 900,
+        fontSize: points >= 30 ? "28px" : "22px",
+        pointerEvents: "none",
+        animation: "floatUp 0.6s ease-out forwards",
+        textShadow: "0 0 10px rgba(255,200,50,0.8)",
+        zIndex: 100,
+      }}
+    >
+      +{points}
+    </div>
+  );
+}
+
+// ミス時のエフェクト（×マーク）
+function MissEffect({ x, y }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - 15,
+        top: y - 15,
+        width: 30,
+        height: 30,
+        pointerEvents: "none",
+        animation: "missFlash 0.3s ease-out forwards",
+        zIndex: 100,
+      }}
+    >
+      <div style={{
+        position: "absolute", left: "50%", top: "50%",
+        width: 2, height: 16, background: "rgba(255,100,100,0.8)",
+        transform: "translate(-50%,-50%) rotate(45deg)",
+      }} />
+      <div style={{
+        position: "absolute", left: "50%", top: "50%",
+        width: 2, height: 16, background: "rgba(255,100,100,0.8)",
+        transform: "translate(-50%,-50%) rotate(-45deg)",
+      }} />
+    </div>
+  );
+}
+
+// メインのゲームコンポーネント
+export default function ShootingGame() {
+  // ===== 変数（state）の定義 =====
+  const [screen, setScreen] = useState("title");    // 今どの画面か
+  const [score, setScore] = useState(0);             // スコア
+  const [timeLeft, setTimeLeft] = useState(GAME_DURATION); // 残り時間
+  const [targets, setTargets] = useState([]);        // 画面上の的の一覧
+  const [effects, setEffects] = useState([]);        // ヒットエフェクト
+  const [missEffects, setMissEffects] = useState([]); // ミスエフェクト
+  const [hits, setHits] = useState(0);               // 命中数
+  const [misses, setMisses] = useState(0);           // ミス数
+  const [combo, setCombo] = useState(0);             // 現在のコンボ
+  const [bestCombo, setBestCombo] = useState(0);     // 最大コンボ
+  const [highScore, setHighScore] = useState(0);     // ハイスコア
+  const areaRef = useRef(null);
+  const idRef = useRef(0);
+
+  // ===== 的を生成する関数 =====
+  const spawnTarget = useCallback(() => {
+    const area = areaRef.current;
+    if (!area) return;
+    const rect = area.getBoundingClientRect();
+    const isSmall = Math.random() < 0.25;  // 25%の確率で小さい的
+    const size = isSmall ? 28 + Math.random() * 12 : 45 + Math.random() * 25;
+    const points = isSmall ? 30 : 10;      // 小さい的 = 30点
+    const colors = isSmall
+      ? "radial-gradient(circle at 35% 35%, #ff6b6b, #c0392b)"  // 赤
+      : "radial-gradient(circle at 35% 35%, #ffd93d, #f39c12)"; // 黄色
+    const pos = randomPos(rect.width, rect.height, size);
+    const id = ++idRef.current;
+    setTargets((prev) => [
+      ...prev,
+      { id, x: pos.x, y: pos.y, size, points, color: colors, born: Date.now() },
+    ]);
+    // 一定時間後に的を消す
+    setTimeout(() => {
+      setTargets((prev) => {
+        const still = prev.find((t) => t.id === id);
+        if (still) {
+          setCombo(0);  // 取り逃したらコンボリセット
+        }
+        return prev.filter((t) => t.id !== id);
+      });
+    }, TARGET_LIFETIME);
+  }, []);
+
+  // ===== タイマー（1秒ごとにカウントダウン） =====
+  useEffect(() => {
+    if (screen !== "playing") return;
+    const timer = setInterval(() => {
+      setTimeLeft((t) => {
+        if (t <= 1) {
+          clearInterval(timer);
+          setScreen("result");  // 時間切れ → 結果画面へ
+          setTargets([]);
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [screen]);
+
+  // ===== 的の生成タイマー =====
+  useEffect(() => {
+    if (screen !== "playing") return;
+    const spawner = setInterval(spawnTarget, SPAWN_INTERVAL);
+    return () => clearInterval(spawner);
+  }, [screen, spawnTarget]);
+
+  // ===== コンボ更新 =====
+  useEffect(() => {
+    if (combo > bestCombo) setBestCombo(combo);
+  }, [combo, bestCombo]);
+
+  // ===== ハイスコア更新 =====
+  useEffect(() => {
+    if (screen === "result" && score > highScore) setHighScore(score);
+  }, [screen, score, highScore]);
+
+  // ===== 的に当たったときの処理 =====
+  const handleHit = (id, points) => {
+    const newCombo = combo + 1;
+    const comboBonus = newCombo >= 5 ? 2 : 1;  // 5コンボ以上で2倍
+    const gained = points * comboBonus;
+    setTargets((prev) => prev.filter((t) => t.id !== id));
+    setScore((s) => s + gained);
+    setHits((h) => h + 1);
+    setCombo(newCombo);
+    // ヒットエフェクト表示
+    const eid = ++idRef.current;
+    const t = targets.find((t) => t.id === id);
+    if (t) {
+      setEffects((prev) => [...prev, { id: eid, x: t.x + t.size / 2 - 10, y: t.y, points: gained }]);
+      setTimeout(() => setEffects((prev) => prev.filter((e) => e.id !== eid)), 700);
+    }
+  };
+
+  // ===== 外した（ミス）ときの処理 =====
+  const handleMiss = (e) => {
+    if (screen !== "playing") return;
+    const rect = areaRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    setMisses((m) => m + 1);
+    setCombo(0);  // ミスでコンボリセット
+    const eid = ++idRef.current;
+    setMissEffects((prev) => [...prev, { id: eid, x, y }]);
+    setTimeout(() => setMissEffects((prev) => prev.filter((e) => e.id !== eid)), 400);
+  };
+
+  // ===== ゲーム開始 =====
+  const startGame = () => {
+    setScore(0);
+    setTimeLeft(GAME_DURATION);
+    setTargets([]);
+    setEffects([]);
+    setMissEffects([]);
+    setHits(0);
+    setMisses(0);
+    setCombo(0);
+    setBestCombo(0);
+    setScreen("playing");
+  };
+
+  // 命中率の計算
+  const accuracy = hits + misses > 0 ? Math.round((hits / (hits + misses)) * 100) : 0;
+
+  // ===== 画面の描画（以下省略 - UIの見た目を定義する部分） =====
+  // ... タイトル画面、プレイ画面、結果画面のUIコードが続きます
+}
