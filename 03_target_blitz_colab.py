@@ -10,8 +10,13 @@ import time     # 時間を計る
 # ==========================================
 # ゲームの設定
 # ==========================================
-GAME_ROUNDS = 10       # 全部で何ラウンドあるか
 POSITIONS = ["左", "中央", "右"]  # 的が出る場所
+
+DIFFICULTY_SETTINGS = {
+    "1": {"name": "かんたん",  "rounds": 5,  "thresholds": [2.0, 3.5, 5.0]},
+    "2": {"name": "ふつう",    "rounds": 10, "thresholds": [1.0, 2.0, 3.0]},
+    "3": {"name": "むずかしい","rounds": 15, "thresholds": [0.5, 1.0, 2.0]},
+}
 
 # ==========================================
 # ゲームで使う変数（データを入れる箱）
@@ -36,7 +41,23 @@ print("  ・素早く答えるほどボーナス点！")
 print("  ・3コンボ以上でボーナス！")
 print("  ・5コンボ以上でスコア2倍！")
 print()
-print(f"  全{GAME_ROUNDS}ラウンド。ハイスコアを目指せ！")
+print("  難易度を選んでください：")
+print("  1: かんたん  （5ラウンド・時間余裕あり）")
+print("  2: ふつう    （10ラウンド）")
+print("  3: むずかしい（15ラウンド・時間シビア）")
+print()
+while True:
+    diff_choice = input("  番号を入力 》 ").strip()
+    if diff_choice in DIFFICULTY_SETTINGS:
+        break
+    print("  1, 2, 3 のどれかを入力してください")
+
+difficulty = DIFFICULTY_SETTINGS[diff_choice]
+GAME_ROUNDS = difficulty["rounds"]
+SPEED_THRESHOLDS = difficulty["thresholds"]
+
+print()
+print(f"  [{difficulty['name']}] 全{GAME_ROUNDS}ラウンド。ハイスコアを目指せ！")
 print("=" * 40)
 print()
 input("Enter を押してスタート！ 》 ")
@@ -101,13 +122,13 @@ for round_num in range(GAME_ROUNDS):
         else:
             combo_bonus = 1
 
-        if elapsed < 1.0:
+        if elapsed < SPEED_THRESHOLDS[0]:
             speed_bonus = 20
             speed_msg = "⚡ 超速い！"
-        elif elapsed < 2.0:
+        elif elapsed < SPEED_THRESHOLDS[1]:
             speed_bonus = 10
             speed_msg = "💨 速い！"
-        elif elapsed < 3.0:
+        elif elapsed < SPEED_THRESHOLDS[2]:
             speed_bonus = 5
             speed_msg = "👍 まあまあ！"
         else:
